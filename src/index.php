@@ -35,7 +35,7 @@ try {
             <span>Taitaja TietoTesti</span>
         </a>
         <nav class="site-nav" aria-label="Päänavigaatio">
-            <a href="#kategoriat">Kategoriat</a>
+            <a href="categories.php">Pelaa</a>
             <?php if (isset($_SESSION['kayttajanimi'], $_SESSION['rooli'])): ?>
                 <a href="account.php">Oma tili</a>
                 <?php if ($_SESSION['rooli'] === 'admin'): ?>
@@ -57,7 +57,7 @@ try {
                 <p class="hero-lead">Kertaa kouluaineita kysymys kerrallaan.</p>
                 <p class="hero-description">Testaa, mitä jo osaat, ja huomaa, mihin kannattaa vielä palata. Taitaja TietoTesti tekee opiskelusta aktiivista lyhyillä tietovisoilla, joita voit tehdä omaan tahtiin.</p>
                 <div class="hero-actions">
-                    <a class="button button-primary" href="#kategoriat">Tutustu kategorioihin <span aria-hidden="true">↓</span></a>
+                    <a class="button button-primary button-play" href="categories.php">Pelaa tietovisaa <span aria-hidden="true">↗</span></a>
                     <?php if (!isset($_SESSION['kayttajanimi'])): ?>
                         <a class="button button-quiet" href="signup.php">Luo pelaajatili <span aria-hidden="true">↗</span></a>
                     <?php else: ?>
@@ -97,11 +97,11 @@ try {
             <?php else: ?>
                 <div class="category-grid">
                     <?php foreach ($kategoriat as $index => $kategoria): ?>
-                        <article class="category-item category-tone-<?= $index % 4 ?>">
+                        <a class="category-item category-tone-<?= $index % 4 ?>" href="quizzes.php?kategoria=<?= (int) $kategoria['kategoriaID'] ?>">
                             <span class="category-number">0<?= $index + 1 ?></span>
                             <h3><?= htmlspecialchars($kategoria['aihe'], ENT_QUOTES, 'UTF-8') ?></h3>
                             <p><?= (int) $kategoria['visaMaara'] ?> <?= (int) $kategoria['visaMaara'] === 1 ? 'visa' : 'visaa' ?> <span aria-hidden="true">·</span> <?= (int) $kategoria['kysymysMaara'] ?> <?= (int) $kategoria['kysymysMaara'] === 1 ? 'kysymys' : 'kysymystä' ?></p>
-                        </article>
+                        </a>
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
