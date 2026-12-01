@@ -82,22 +82,104 @@ try {
                         );
                         $conn->beginTransaction();
                         foreach ($kysymykset as $kysymys) {
-                        $stmt->execute([
-                            'visa_nimi' => $visaNimi,
-                            'kysymys' => $kysymys['teksti'],
-                            'kategoria_id' => $kategoriaID,
-                            'vastaus1' => $kysymys['vastaukset'][1],
-                            'vastaus2' => $kysymys['vastaukset'][2],
-                            'vastaus3' => $kysymys['vastaukset'][3],
-                            'vastaus4' => $kysymys['vastaukset'][4],
-                            'oikea_vastaus' => $kysymys['oikea'],
-                            'omistaja_id' => $omistajaID,
-                            'visa_tunniste' => $visaTunniste,
-                        ]);
+                            $stmt->execute([
+                                'visa_nimi' => $visaNimi,
+                                'kysymys' => $kysymys['teksti'],
+                                'kategoria_id' => $kategoriaID,
+                                'vastaus1' => $kysymys['vastaukset'][1],
+                                'vastaus2' => $kysymys['vastaukset'][2],
+                                'vastaus3' => $kysymys['vastaukset'][3],
+                                'vastaus4' => $kysymys['vastaukset'][4],
+                                'oikea_vastaus' => $kysymys['oikea'],
+                                'omistaja_id' => $omistajaID,
+                                'visa_tunniste' => $visaTunniste,
+                            ]);
+                        }
+                        $conn->commit();
+                        $message = 'Visa tallennettiin (' . count($kysymykset) . ' kysymystä).';
+                        $kysymykset = [];
                     }
-                    $conn->commit();
-                    $message = 'Visa tallennettiin (' . count($kysymykset) . ' kysymystä).';
-                    $kysymykset = [];
+                }
+            } elseif ($action === 'update') {
+                $visaTunniste = $_POST['visa_tunniste'] ?? '';
+                $visaNimi = is_string($_POST['visa_nimi'] ?? null) ? trim($_POST['visa_nimi']) : '';
+                $kategoriaID = filter_var($_POST['kategoria_id'] ?? null, FILTER_VALIDATE_INT);
+                $annetutKysymykset = $_POST['kysymykset'] ?? [];
+                $muokatutKysymykset = [];
+
+                if (is_array($annetutKysymykset)) {
+                    foreach ($annetutKysymykset as $kysymys) {
+                        if (!is_array($kysymys)) {
+                            continue;
+                        }
+                        $vastaukset = is_array($kysymys['vastaukset'] ?? null) ? $kysymys['vastaukset'] : [];
+                        $muokatutKysymykset[] = [
+                            'teksti' => is_string($kysymys['teksti'] ?? null) ? trim($kysymys['teksti']) : '',
+                            'vastaukset' => [
+                                1 => trim((string) ($vastaukset[1] ?? '')),
+                                2 => trim((string) ($vastaukset[2] ?? '')),
+                                3 => trim((string) ($vastaukset[3] ?? '')),
+                                4 => trim((string) ($vastaukset[4] ?? '')),
+                            ],
+                            'oikea' => filter_var($kysymys['oikea'] ?? null, FILTER_VALIDATE_INT),
+                        ];
+                    }
+                }
+
+                $sallitutKategoriat = array_map('intval', array_column($kategoriat, 'kategoriaID'));
+                $validiTunniste = is_string($visaTunniste) && preg_match('/^[a-f0-9]{32}$/', $visaTunniste) === 1;
+
+                if (!$validiTunniste) {
+                    $message = 'Muokattavaa visaa ei löytynyt.';
+                } elseif (preg_match('/^.{1,50}$/us', $visaNimi) !== 1 || !$kategoriaID || !in_array($kategoriaID, $sallitutKategoriat, true)) {
+                    $message = 'Anna visalle enintään 50 merkin nimi ja valitse kategoria.';
+                } else {
+                    $virheellinenKysymys = $muokatutKysymykset === [];
+                    foreach ($muokatutKysymykset as $kysymys) {
+                        if (preg_match('/^.{1,200}$/us', $kysymys['teksti']) !== 1
+                            || count(array_filter($kysymys['vastaukset'], static fn ($vastaus) => preg_match('/^.{1,200}$/us', $vastaus) !== 1)) > 0
+                            || !in_array($kysymys['oikea'], [1, 2, 3, 4], true)) {
+                            $virheellinenKysymys = true;
+                            break;
+                        }
+                    }
+
+                    if ($virheellinenKysymys) {
+                        $message = 'Jokainen kysymys tarvitsee neljä enintään 200 merkin vastausta ja yhden oikean vastauksen.';
+                    } else {
+                        $ownerCheck = $conn->prepare('SELECT COUNT(*) FROM Tietovisat WHERE VisaTunniste = :visa_tunniste AND OmistajaID = :omistaja_id');
+                        $ownerCheck->execute(['visa_tunniste' => $visaTunniste, 'omistaja_id' => $omistajaID]);
+
+                        if ((int) $ownerCheck->fetchColumn() === 0) {
+                            $message = 'Sinulla ei ole oikeutta muokata tätä visaa.';
+                        } else {
+                            $conn->beginTransaction();
+                            $delete = $conn->prepare('DELETE FROM Tietovisat WHERE VisaTunniste = :visa_tunniste AND OmistajaID = :omistaja_id');
+                            $delete->execute(['visa_tunniste' => $visaTunniste, 'omistaja_id' => $omistajaID]);
+
+                            $insert = $conn->prepare('INSERT INTO Tietovisat
+                                (VisaNimi, Kysymys, kategoriaID, Vastaus1, Vastaus2, Vastaus3, Vastaus4, OikeaVastaus, OmistajaID, VisaTunniste)
+                                VALUES
+                                (:visa_nimi, :kysymys, :kategoria_id, :vastaus1, :vastaus2, :vastaus3, :vastaus4, :oikea_vastaus, :omistaja_id, :visa_tunniste)');
+
+                            foreach ($muokatutKysymykset as $kysymys) {
+                                $insert->execute([
+                                    'visa_nimi' => $visaNimi,
+                                    'kysymys' => $kysymys['teksti'],
+                                    'kategoria_id' => $kategoriaID,
+                                    'vastaus1' => $kysymys['vastaukset'][1],
+                                    'vastaus2' => $kysymys['vastaukset'][2],
+                                    'vastaus3' => $kysymys['vastaukset'][3],
+                                    'vastaus4' => $kysymys['vastaukset'][4],
+                                    'oikea_vastaus' => $kysymys['oikea'],
+                                    'omistaja_id' => $omistajaID,
+                                    'visa_tunniste' => $visaTunniste,
+                                ]);
+                            }
+
+                            $conn->commit();
+                            $message = 'Visa päivitettiin (' . count($muokatutKysymykset) . ' kysymystä).';
+                        }
                     }
                 }
             } elseif ($action === 'delete') {
@@ -249,6 +331,50 @@ foreach ($visat as $item) {
                     <input type="hidden" name="visa_tunniste" value="<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>">
                     <button type="submit">Poista visa</button>
                 </form>
+                <details class="visa-edit">
+                    <summary>Muokkaa visaa</summary>
+                    <form method="post" class="admin-form visa-edit-form">
+                        <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf'], ENT_QUOTES, 'UTF-8') ?>">
+                        <input type="hidden" name="action" value="update">
+                        <input type="hidden" name="visa_tunniste" value="<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>">
+                        <p>
+                            <label for="muokkaa_nimi_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>">Visan nimi</label><br>
+                            <input type="text" name="visa_nimi" id="muokkaa_nimi_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>" maxlength="50" value="<?= htmlspecialchars($visa['nimi'], ENT_QUOTES, 'UTF-8') ?>" required>
+                        </p>
+                        <p>
+                            <label for="muokkaa_kategoria_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>">Kategoria</label><br>
+                            <select name="kategoria_id" id="muokkaa_kategoria_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>" required>
+                                <?php foreach ($kategoriat as $kategoria): ?>
+                                    <option value="<?= (int) $kategoria['kategoriaID'] ?>" <?= (int) $kategoria['kategoriaID'] === (int) $visa['kysymykset'][0]['kategoriaID'] ? 'selected' : '' ?>><?= htmlspecialchars($kategoria['aihe'], ENT_QUOTES, 'UTF-8') ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </p>
+                        <div class="muokattavat-kysymykset">
+                            <?php foreach ($visa['kysymykset'] as $editIndex => $kysymys): ?>
+                                <fieldset class="kysymys muokattava-kysymys">
+                                    <legend>Kysymys <?= $editIndex + 1 ?></legend>
+                                    <p>
+                                        <label for="muokkaa_kysymys_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>_<?= $editIndex ?>">Kysymysteksti</label><br>
+                                        <input type="text" name="kysymykset[<?= $editIndex ?>][teksti]" id="muokkaa_kysymys_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>_<?= $editIndex ?>" maxlength="200" value="<?= htmlspecialchars($kysymys['Kysymys'], ENT_QUOTES, 'UTF-8') ?>" required>
+                                    </p>
+                                    <?php foreach ([1, 2, 3, 4] as $vastausNumero): ?>
+                                        <p>
+                                            <label for="muokkaa_vastaus_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>_<?= $editIndex ?>_<?= $vastausNumero ?>">Vastaus <?= $vastausNumero ?></label><br>
+                                            <input type="text" name="kysymykset[<?= $editIndex ?>][vastaukset][<?= $vastausNumero ?>]" id="muokkaa_vastaus_<?= htmlspecialchars($visa['tunniste'], ENT_QUOTES, 'UTF-8') ?>_<?= $editIndex ?>_<?= $vastausNumero ?>" maxlength="200" value="<?= htmlspecialchars($kysymys['Vastaus' . $vastausNumero], ENT_QUOTES, 'UTF-8') ?>" required>
+                                            <label>
+                                                <input type="radio" name="kysymykset[<?= $editIndex ?>][oikea]" value="<?= $vastausNumero ?>" <?= (int) $kysymys['OikeaVastaus'] === $vastausNumero ? 'checked' : '' ?> required>
+                                                Oikea vastaus
+                                            </label>
+                                        </p>
+                                    <?php endforeach; ?>
+                                </fieldset>
+                            <?php endforeach; ?>
+                        </div>
+                        <p>
+                            <button type="submit" class="button button-primary">Tallenna muutokset</button>
+                        </p>
+                    </form>
+                </details>
             </section>
         <?php endforeach; ?>
     <?php endif; ?>

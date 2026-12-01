@@ -38,7 +38,11 @@ try {
                     COALESCE(u.Nimi, :unknown_author) AS tekija,
                     ' . ($userId !== null
                 ? 'EXISTS (SELECT 1 FROM VisaTulokset r WHERE r.UserID = :user_id AND r.VisaTunniste = v.VisaTunniste)'
-                : '0') . ' AS tehty
+                : '0') . ' AS tehty,
+                    ' . ($userId !== null
+                ? '(SELECT MAX(r.Oikeita) FROM VisaTulokset r WHERE r.UserID = :result_user_id AND r.VisaTunniste = v.VisaTunniste) AS parhaat_oikeat,
+                    (SELECT r.Kysymyksia FROM VisaTulokset r WHERE r.UserID = :result_user_id AND r.VisaTunniste = v.VisaTunniste ORDER BY r.Oikeita DESC, r.Tehty DESC LIMIT 1) AS tulos_kysymyksia'
+                : 'NULL AS parhaat_oikeat, NULL AS tulos_kysymyksia') . '
              FROM (
                 SELECT VisaTunniste, MAX(VisaNimi) AS VisaNimi,
                        MIN(kategoriaID) AS kategoriaID, MIN(OmistajaID) AS OmistajaID,
@@ -57,6 +61,7 @@ try {
         ];
         if ($userId !== null) {
             $params['user_id'] = $userId;
+            $params['result_user_id'] = $userId;
         }
         if ($completedFilter !== '') {
             $params['filter_user_id'] = $userId;
@@ -129,7 +134,11 @@ try {
                                 </span>
                             </span>
                             <span class="quiz-card-status">
-                                <?= (int) $quiz['tehty'] === 1 ? 'Pelattu' : 'Aloita' ?>
+                                <?php if ((int) $quiz['tehty'] === 1): ?>
+                                    <span class="quiz-score"><?= (int) $quiz['parhaat_oikeat'] ?> / <?= (int) $quiz['tulos_kysymyksia'] ?> oikein</span>
+                                <?php else: ?>
+                                    Aloita
+                                <?php endif; ?>
                                 <span aria-hidden="true">↗</span>
                             </span>
                         </a>
